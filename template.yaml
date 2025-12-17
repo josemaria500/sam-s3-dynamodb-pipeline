@@ -1,0 +1,60 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: "Ejemplo sencillo: Lambda que procesa archivos de S3 y guarda metadatos en DynamoDB"
+
+Globals:
+  Function:
+    Timeout: 30           # Maximum execution time for all functions (in seconds)
+    Runtime: python3.12   # Default runtime for all functions
+
+Resources:
+
+  # S3 bucket where files will be uploaded
+  InputBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "${AWS::StackName}-input"    # Bucket name based on stack name
+
+  # DynamoDB table to store metadata about uploaded files
+  MetadataTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-metadata"    # Table name based on stack name
+      AttributeDefinitions:
+        - AttributeName: file_id   # Primary key attribute
+          AttributeType: S         # Type: String
+      KeySchema:
+        - AttributeName: file_id   # Partition key
+          KeyType: HASH
+      BillingMode: PAY_PER_REQUEST # Pay only for what you use (no capacity planning)
+
+  # Lambda function that processes files uploaded to S3
+  FileProcessorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-FileProcessorFunction"
+      Handler: app.lambda_handler   # Entry point in Python code
+      CodeUri: src/file_processor/  # Path to Lambda source code
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref MetadataTable   # Pass DynamoDB table name as environment variable
+      Policies:
+        - DynamoDBCrudPolicy:    # Grant full CRUD access to the DynamoDB table
+            TableName: !Ref MetadataTable
+        - S3ReadPolicy:   # Generic read access to S3 (avoids circular dependency)
+            BucketName: "*"
+      Events:
+        S3UploadEvent:   # Define an event trigger from S3
+          Type: S3
+          Properties:
+            Bucket: !Ref InputBucket      # Trigger when files are uploaded to this bucket
+            Events: s3:ObjectCreated:*     # Event type: any object creation (Put, Copy, etc.)
+
+Outputs:
+  # Useful values printed after deployment
+  InputBucketName:
+    Value: !Ref InputBucket
+  MetadataTableName:
+    Value: !Ref MetadataTable
+  LambdaFunctionName:
+    Value: !Ref FileProcessorFunction

@@ -1,0 +1,62 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: 'Ejemplo sencillo: Lambda que procesa archivos de S3 y guarda metadatos
+  en DynamoDB'
+Globals:
+  Function:
+    Timeout: 30
+    Runtime: python3.12
+Resources:
+  InputBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName:
+        Fn::Sub: ${AWS::StackName}-input
+  MetadataTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName:
+        Fn::Sub: ${AWS::StackName}-metadata
+      AttributeDefinitions:
+      - AttributeName: file_id
+        AttributeType: S
+      KeySchema:
+      - AttributeName: file_id
+        KeyType: HASH
+      BillingMode: PAY_PER_REQUEST
+  FileProcessorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName:
+        Fn::Sub: ${AWS::StackName}-FileProcessorFunction
+      Handler: app.lambda_handler
+      CodeUri: FileProcessorFunction
+      Environment:
+        Variables:
+          TABLE_NAME:
+            Ref: MetadataTable
+      Policies:
+      - DynamoDBCrudPolicy:
+          TableName:
+            Ref: MetadataTable
+      - S3ReadPolicy:
+          BucketName: '*'
+      Events:
+        S3UploadEvent:
+          Type: S3
+          Properties:
+            Bucket:
+              Ref: InputBucket
+            Events: s3:ObjectCreated:*
+    Metadata:
+      SamResourceId: FileProcessorFunction
+Outputs:
+  InputBucketName:
+    Value:
+      Ref: InputBucket
+  MetadataTableName:
+    Value:
+      Ref: MetadataTable
+  LambdaFunctionName:
+    Value:
+      Ref: FileProcessorFunction
